@@ -1,0 +1,25 @@
+name: Verify test handoff
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify-handoff:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify delivery checks and the tracked source inventory
+        run: python3 -B -m unittest discover -s tests -p 'test_verify_handoff.py' -v
+      - name: Verify strict-report acceptance
+        working-directory: red-magic
+        run: python3 -B -m unittest discover -s tests -p 'test_verification_gate.py' -v
+      - name: Verify candidate construction
+        working-directory: red-magic
+        run: python3 -B -m unittest discover -s tests -p 'test_candidate_build.py' -v
+      - name: Verify the release workflow generator
+        working-directory: red-magic
+        run: python3 -B -m unittest discover -s tests -p 'test_ci_setup.py' -v
+      - name: Verify desktop preparation and diagnostic exports
+        working-directory: red-magic
+        run: node --test desktop/tests.cjs desktop/personal_runtime_tests.cjs
