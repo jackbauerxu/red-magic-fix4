@@ -56,17 +56,6 @@ Recovered candidates still undergo full hash and publisher verification.
 Incomplete new downloads are cleaned up best effort; cleanup failure never
 overwrites the original failure diagnostic.
 
-runtime.preparationStage and runtime.preparationStageLabel identify the current
-fixed preparation step; runtime.candidateCached is informational only and never
-enables login. state.diagnostic is null or a safe public object containing:
-schema, operation (prepare/runtime), stage, stageLabel, code, systemCode, message,
-at, cachedCandidateAvailable and cacheStatus (none/recheck_required). Native
-error codes use a fixed allowlist. Raw exception text, stack traces, child
-stdout/stderr, auth data, proxy addresses and local paths are excluded. The
-last error record is also written best effort to personal-diagnostic.json;
-failure to persist it does not replace the UI's original error. Starting a new
-operation clears the current displayed diagnostic.
-
 Concrete regressions reproduce synchronous protocol-spawn failure after
 signature verification, directory-promotion failure, receipt-write lock
 failure, invalid private-directory permissions, and null auth-status output.
@@ -76,37 +65,13 @@ the actual failing stage and sanitized error code from that machine.
 
 ## Preparation timing and diagnostic JSON export (4.26.4 recovery candidate)
 
-Each explicit preparation attempt now exposes `state.preparation`: fixed phase
-names, start/finish timestamps, elapsed milliseconds and a final status of
-`completed`, `failed` or `canceled`. The active attempt is `running`. Elapsed
-time uses a monotonic clock, independent of adjustments to the wall clock.
-Polling includes the active phase's current elapsed time without spawning
-processes or making network requests. Completed traces freeze, and a retry
-starts a fresh trace; time spent waiting between attempts is excluded. At most
-64 phases are retained, with an explicit truncation flag. The most recent
-trace stays available during this app process until another preparation begins.
-It is not a persistent archive of previous attempts.
+Operators can copy or export a preparation snapshot from **准备耗时与诊断** on the personal page. To change what leaves the app, review `personalDiagnosticReport` and `savePersonalDiagnostic` in [the main process](main.cjs). Their field allowlist is shared by both actions.
 
-The local personal page's **准备耗时与诊断** section offers **复制诊断信息**
-and **导出诊断 JSON** after preparation has begun or an error exists. Export
-opens a main-process native save dialog and writes a new `.json` file. The
-renderer cannot choose a path, filename, report contents, commands or URLs by
-IPC arguments. Only the current local launcher main frame can call this
-action; trust is checked after status retrieval and again after the dialog.
-Native file dialogs are serialized. Cancellation writes nothing, and an
-existing file or a final-component symlink is never replaced. New files use
-mode 0600 where supported by the operating system.
+The [preparation tests](personal_runtime_tests.cjs) cover timing across retries, cancellation and polling. The [diagnostic export tests](tests.cjs) cover field and value filtering, dialog ownership, cancellation, and writing a new file. Run both from the source root:
 
-Both clipboard and file reports use the same main-process whitelist. Report
-fields include product/desktop/component versions, platform/architecture,
-known phase/error/system codes, cache flags, timing metadata and timestamps.
-Unknown enum values are removed or classified as `unrecognized_error_code`;
-arbitrary labels, error messages, raw stacks, stdout/stderr, OAuth URLs,
-tokens, account identifiers, project paths and conversation text are never
-copied from runtime state. Reports are explicitly scoped to
-`personal_runtime_diagnostics` and set `containsConversationBackup` to false.
-An export taken during preparation describes the snapshot at the time the
-save action began; it does not claim the pending preparation succeeded.
+```sh
+node --test desktop/tests.cjs desktop/personal_runtime_tests.cjs
+```
 
 These local diagnostic reports do not send customer conversations to a
 server and do not replace complete bidirectional central conversation

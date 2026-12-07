@@ -66,18 +66,7 @@ python3 packaging/setup_ci.py
 
 也可用 `--source /absolute/path/to/repository` 指定仓库。命令只生成 `.github/workflows/verify.yml`，不提交、不推送；相同模板再次运行返回 `unchanged`，遇到不同的现有文件则报告冲突并保留原文件。将模板放在 Python 生成器中，是为了让旧版已签名更新器的源码白名单也能接收这项新增能力。
 
-维护者审阅并提交生成文件后，工作流在 `ubuntu-24.04` 上使用 Python `3.12`、Playwright `1.65.1` 和真实 Chromium、Nginx、GnuPG，按以下顺序执行：
-
-1. 从官方 PyPI 安装 `audit-requirements.txt` 中固定版本、逐项校验哈希的二进制依赖，再安装固定 Playwright 与其 Chromium。
-2. 在 `$RUNNER_TEMP/red-magic-ci-node` 中调用现有受管运行时准备入口，校验固定 Node.js `24.22.3`。将其 `bin` 写入 `GITHUB_PATH`，将准确的 node 与 npm 路径写入 `GITHUB_ENV`。Node 下载来源、版本与内置摘要仍由原有运行时模块审核。
-3. 使用这两个明确路径执行 `validate_desk_build.py`，输出到新目录 `$RUNNER_TEMP/red-magic-desk-build`。只有实际构建成功并生成通过的 `result.json` 后，才将报告路径写入 `CGK_TEST_DESK_BUILD_REPORT`，供后续严格测试使用。
-4. 完成普通用户严格验收、独立 root 拒绝专项，再构建候选。任何前置步骤失败，都不能继续生成候选。
-
-固定 Node 也用于交付页面 JavaScript 的断线、原任务恢复及重复提交防护回归；这些回归不替代 Chromium 页面验收。GitHub Actions 依赖固定到完整提交 SHA；仓库权限为 `contents: read`，检出不保留凭证。
-
-只上传候选目录、`cgk-verification/report.json` 和 `red-magic-desk-build/result.json` 三项，保留 5 天。两个摘要在前序步骤失败时也尽可能保留，供检查原因；整个 Desk 构建目录、临时 `home`、源码下载缓存、`node_modules`、原始测试日志、浏览器诊断和一次性签名私钥均不上传。
-
-工作流不需要生产发布私钥，不配置真实上游账户、不建立 Cloudflare 资源，也不调用收费模型。生成模板和本地单元测试不等于 GitHub 已实际执行通过；维护者启用后仍应查看该次 Actions 运行结果。CI 候选文件还需要审阅及正式发布签名，不会自动成为已上线版本。
+工作流的工具版本、Desk 构建、签名演练、候选构建及上传路径由 [CI 生成器](packaging/setup_ci.py) 定义。[生成器回归测试](tests/test_ci_setup.py) 直接检查生成结果。维护者启用后，从对应的 Actions 运行查看执行结果和保留的附件。
 
 ### 固定依赖的官方核对
 

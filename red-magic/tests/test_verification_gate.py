@@ -257,6 +257,38 @@ class VerificationSourceTests(unittest.TestCase):
         with self.assertRaises(gate.VerificationError):
             gate.read_verified_report(report_dir)
 
+    def test_check_strict_report_rechecks_local_bytes_and_keeps_diagnostics_private(self):
+        directory = self.directory / "reports"
+        report = self.verified_report()
+        report["message"] = "private operator note"
+        gate.write_json(directory / "report.json", report)
+        arguments = ["--check-strict-report", str(directory), "--run-exit-code", "0"]
+        output = io.StringIO()
+        with mock.patch.object(gate, "SOURCE", self.source), contextlib.redirect_stdout(output):
+            self.assertEqual(gate.main(arguments), 0)
+        self.assertEqual(json.loads(output.getvalue()), {
+            "strict_report_verified": True, "source_digest": self.expected["digest"]})
+        (self.source / "README.md").write_text("source edited since verification")
+        with mock.patch.object(gate, "SOURCE", self.source), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gate.main(arguments), 1)
+
+    def test_check_strict_report_binds_origin_and_original_exit(self):
+        directory = self.directory / "reports"
+        gate.write_json(directory / "report.json", self.verified_report())
+        arguments = ["--check-strict-report", str(directory), "--run-exit-code"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.object(gate, "SOURCE", self.source):
+                self.assertEqual(gate.main(arguments + ["1"]), 1)
+            with mock.patch.object(gate, "source_inventory", side_effect=AssertionError("unexpected traversal")) as inventory:
+                self.assertEqual(gate.main(arguments + ["0"]), 1)
+                inventory.assert_not_called()
+        for options in (arguments[:-1], ["--run-exit-code", "0"], arguments + ["0", "--strict"],
+                        arguments + ["0", "--report-dir", str(directory)]):
+            with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as stopped:
+                    gate.main(options)
+                self.assertEqual(stopped.exception.code, 2)
+
     def test_development_failed_and_incomplete_reports_cannot_authorize_candidate(self):
         report_dir = self.directory / "reports"
         for change in ({"strict": False}, {"status": "failed"}, {"strict_required_passed": False},
@@ -266,6 +298,19 @@ class VerificationSourceTests(unittest.TestCase):
                 gate.write_json(report_dir / "report.json", {**self.verified_report(), **change})
                 with self.assertRaises(gate.VerificationError):
                     gate.read_verified_report(report_dir)
+
+    def test_report_recheck_rejects_wrong_report_identity_and_inconsistent_strict_status(self):
+        directory = self.directory / "reports"
+        arguments = ["--check-strict-report", str(directory), "--run-exit-code", "0"]
+        for update in ({"schema": 2}, {"schema": True}, {"kind": "other"},
+                       {"strict": False}, {"strict_required_passed": "true"},
+                       {"verified_source_unchanged": False}):
+            with self.subTest(update=update):
+                gate.write_json(directory / "report.json", {**self.verified_report(), **update})
+                output = io.StringIO()
+                with mock.patch.object(gate, "SOURCE", self.source), contextlib.redirect_stdout(output):
+                    self.assertEqual(gate.main(arguments), 1)
+                self.assertEqual(json.loads(output.getvalue()), {"strict_report_verified": False})
 
     def test_ambiguous_or_publicly_readable_report_is_rejected(self):
         report_dir = self.directory / "reports"

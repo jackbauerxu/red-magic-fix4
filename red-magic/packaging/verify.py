@@ -261,11 +261,12 @@ def evaluate_signing(returncode, report):
         and report.get("temporary_directory_removed") is True and report.get("agent_stopped") is True)
 
 
-def read_verified_report(report_dir):
+def read_verified_report(report_dir, *, expected_source=None):
     """Read an actual strict gate result for a separate candidate builder."""
     try:
         value = json_object(read_private(path(report_dir) / "report.json", maximum=16 * 1024**2))
-        if (value.get("schema") != 1 or value.get("kind") != FORMAT or value.get("status") != "passed"
+        if (type(value.get("schema")) is not int or value["schema"] != 1
+                or value.get("kind") != FORMAT or value.get("status") != "passed"
                 or value.get("strict") is not True or value.get("strict_required_passed") is not True
                 or value.get("verified_source_unchanged") is not True
                 or value.get("source_snapshot_used") is not True
@@ -273,7 +274,10 @@ def read_verified_report(report_dir):
                 or not evaluate_signing(value["signing_returncode"], value["signing"])):
             raise ValueError()
         # This checks contents and origin, not just the report's success flag.
-        assert_source_unchanged(value["source"]["path"], value["source"])
+        source = value["source"]["path"]
+        if expected_source is not None and source != str(expected_source):
+            raise ValueError()
+        assert_source_unchanged(source, value["source"])
         return value
     except Exception:
         raise VerificationError("需要未失效的严格验收通过记录；开发模式、失败或已变化的源码不能构建发布候选。") from None
@@ -373,11 +377,29 @@ def parser():
     result = argparse.ArgumentParser(description="完整回归与严格发布验收；在私有源码快照执行，不将关键skip算成功")
     result.add_argument("--strict", action="store_true", help="要求真实浏览器、Nginx、密码学及新签名演练，不允许关键跳过")
     result.add_argument("--report-dir", type=Path, help="源码之外的新空私有目录；默认创建独立临时报告目录")
+    result.add_argument("--check-strict-report", type=Path, metavar="DIR", help="复核已有报告与当前源码并仅输出核验状态和摘要")
+    result.add_argument("--run-exit-code", type=int, metavar="N", help="生成该报告的实际验收命令退出码")
     return result
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    cli = parser()
+    args = cli.parse_args(argv)
+    if (args.check_strict_report is None) != (args.run_exit_code is None):
+        cli.error("--check-strict-report 与 --run-exit-code 必须一起使用")
+    if args.check_strict_report is not None:
+        if args.strict or args.report_dir is not None:
+            cli.error("复核已有报告时不能同时启动新的验收")
+        if args.run_exit_code == 0:
+            try:
+                report = read_verified_report(args.check_strict_report, expected_source=SOURCE)
+            except VerificationError:
+                pass
+            else:
+                print(json.dumps({"strict_report_verified": True, "source_digest": report["source"]["digest"]}))
+                return 0
+        print(json.dumps({"strict_report_verified": False}))
+        return 1
     previous = os.umask(0o077)
     try:
         try:
